@@ -197,7 +197,7 @@ namespace StoryRecognition.Generation
 
             if (requestCount.HasValue)
             {
-                control = "target_count";
+                control = "exact_count";
                 targetCount = requestCount.Value;
             }
 

@@ -15,7 +15,7 @@ namespace StoryRecognition
         // ---------------------------------------------------------------------
 
         /// <summary>Folder name of the bundled Python executable. Update when shipping a new build.</summary>
-        private const string PythonExeFolderName = "Sipport_12_10_2026";
+        private const string PythonExeFolderName = "Sipport_28_12_2026";
 
         public static readonly string ExeFolder = Path.Combine(Application.streamingAssetsPath, PythonExeFolderName);
         public static readonly string ExePath = Path.Combine(ExeFolder, "sipport.exe");

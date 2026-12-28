@@ -52,7 +52,11 @@ namespace StoryRecognition.Patches
 
                 }
 
-                string info = $"ARC_Timestamp_{timestamp}_Location_{location}_ID_L{ExtractLoadIdSuffix(archivable.GetUniqueLoadID())}_Actors_{participatingThingsIDsList.Join()}_FullInfo_{archivable.ArchivedTooltip}";
+                // Letters, messages and dialogs each number from 0, so the number alone is not unique:
+                // two events with the same ID count as duplicates in the final pool
+                string kind = archivable is Letter ? "L" : archivable is Message ? "LM" : "LD";
+
+                string info = $"ARC_Timestamp_{timestamp}_Location_{location}_ID_{kind}{ExtractLoadIdSuffix(archivable.GetUniqueLoadID())}_Actors_{participatingThingsIDsList.Join()}_FullInfo_{archivable.ArchivedTooltip}";
                 LogTagProcessingAndStoring(info, IsOnScreen(location));
 
             }
