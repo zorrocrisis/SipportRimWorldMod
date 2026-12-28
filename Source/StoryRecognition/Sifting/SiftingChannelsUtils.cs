@@ -140,6 +140,20 @@ namespace StoryRecognition.Sifting
             return idMatch.Success ? idMatch.Groups["id"].Value : line;
         }
 
+        /// <summary>The "_Timestamp_{n}_Location" value, or long.MaxValue if the line has none.</summary>
+        public static long GetTimestampOrMax(string line)
+        {
+            var match = TimestampRegex.Match(line);
+            return match.Success && long.TryParse(match.Groups["ts"].Value, out long ts) ? ts : long.MaxValue;
+        }
+
+        /// <summary>The description after "_FullInfo_" (the whole line if it has none).</summary>
+        public static string GetDescription(string line)
+        {
+            int markerIndex = line.IndexOf(FullInfoMarker, StringComparison.Ordinal);
+            return markerIndex >= 0 ? line.Substring(markerIndex + FullInfoMarker.Length) : line;
+        }
+
         private static long GetTimestamp(string line)
         {
             var match = TimestampRegex.Match(line);

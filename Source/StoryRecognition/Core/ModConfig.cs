@@ -56,6 +56,20 @@ namespace StoryRecognition
         public static readonly bool UseCastBlock = true;
 
         /// <summary>
+        /// Reference channel candidates: only events that are the anomaly channel's cluster
+        /// representatives at this NCD threshold may be paired with past dialogue, so
+        /// near-duplicate events collapse into one candidate (the corpus's "filtered"
+        /// condition). null: every event is a candidate.
+        /// </summary>
+        public static readonly double? ReferenceCandidateThreshold = 0.5;
+
+        /// <summary>
+        /// How many sessions of spoken dialogue the reference channel reads, this one included
+        /// (2: this session's and the previous one's). The lines are kept with the save.
+        /// </summary>
+        public static readonly int ReferenceDialogueSessions = 2;
+
+        /// <summary>
         /// After selection, also write the final log pool as full logs (sifted_full_logs.txt),
         /// the input for the reference sifting / sifting channels steps.
         /// </summary>

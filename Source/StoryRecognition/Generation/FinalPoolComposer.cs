@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using StoryRecognition.Sifting;
 
 namespace StoryRecognition.Generation
@@ -100,6 +101,114 @@ namespace StoryRecognition.Generation
             }
 
             return (referenceLogs, anomalyLogs);
+        }
+
+        /// <summary>
+        /// Splits a composed pool into this session's events and the memory (the earlier
+        /// dialogue lines, i.e. lines that came from the reference side of a pair), for
+        /// final_pool.json. Picks nothing new: the pool is exactly what Compose returned.
+        /// Both lists are sorted by timestamp, keeping Compose's order on ties (the order the
+        /// merge used). Each memory line's related events are the events of its pairs that are
+        /// in the pool, in pair order (lowest NCD first); its sources come from the provenance
+        /// file, by _ID_. <paramref name="label"/> gives an event's "description[xN][V]" label.
+        /// </summary>
+        public static FinalPool BuildFinalPool(
+            IReadOnlyList<(string Event, string Reference)> referencePairs,
+            IReadOnlyList<string> referenceLogs,
+            IReadOnlyList<string> anomalyLogs,
+            Func<string, string> label,
+            IReadOnlyDictionary<string, List<string>> sourcesById = null)
+        {
+            string Key(string line) => SiftingChannelsUtils.GetDedupKey(line);
+
+            var dialogueKeys = new HashSet<string>(referencePairs.Select(p => p.Reference)
+                .Where(l => !string.IsNullOrWhiteSpace(l)).Select(Key));
+
+            List<string> picked = referenceLogs.Concat(anomalyLogs).ToList();
+            List<string> SortedByTime(IEnumerable<string> lines) =>
+                lines.OrderBy(SiftingChannelsUtils.GetTimestampOrMax).ToList();   // OrderBy is stable
+
+            List<string> events = SortedByTime(picked.Where(l => !dialogueKeys.Contains(Key(l))));
+            List<string> memory = SortedByTime(picked.Where(l => dialogueKeys.Contains(Key(l))));
+
+            var eventByKey = new Dictionary<string, string>();
+            foreach (string e in events)
+                if (!eventByKey.ContainsKey(Key(e)))
+                    eventByKey[Key(e)] = e;
+
+            var pool = new FinalPool();
+            pool.Events.AddRange(events.Select(e => new FinalPool.Event { Full = e, Label = label(e) }));
+
+            foreach (string m in memory)
+            {
+                var related = new List<string>();
+                foreach (var pair in referencePairs)
+                {
+                    if (string.IsNullOrWhiteSpace(pair.Reference) || string.IsNullOrWhiteSpace(pair.Event) || Key(pair.Reference) != Key(m))
+                        continue;
+                    if (eventByKey.TryGetValue(Key(pair.Event), out string e) && !related.Contains(e))
+                        related.Add(e);
+                }
+
+                List<string> sources = sourcesById != null && sourcesById.TryGetValue(Key(m), out List<string> s) ? s : new List<string>();
+
+                pool.Memory.Add(new FinalPool.MemoryLine
+                {
+                    Full = m,
+                    Label = SiftingChannelsUtils.GetDescription(m),
+                    Related = related,
+                    Sources = new List<string>(sources),
+                });
+            }
+
+            return pool;
+        }
+    }
+
+    /// <summary>
+    /// The final log pool as sipport reads it (final_pool.json, see the Python module's
+    /// pool_input.py): this session's events and the memory section.
+    /// </summary>
+    public class FinalPool
+    {
+        public class Event
+        {
+            public string Full;    // the full log line
+            public string Label;   // "description[xN][V|NV]", what the LLM sees
+        }
+
+        public class MemoryLine
+        {
+            public string Full;                          // the full dialogue log line
+            public string Label;                         // its description ("Norbert said '...'")
+            public List<string> Related = new List<string>();   // full lines of the events it was paired with
+            public List<string> Sources = new List<string>();   // full lines it was itself written from
+        }
+
+        public List<Event> Events = new List<Event>();
+        public List<MemoryLine> Memory = new List<MemoryLine>();
+
+        public string ToJson()
+        {
+            var sb = new StringBuilder("{\n  \"events\": [");
+            for (int i = 0; i < Events.Count; i++)
+            {
+                sb.Append(i == 0 ? "\n" : ",\n");
+                sb.Append("    {\"full\": ").Append(JsonWriter.Quote(Events[i].Full))
+                  .Append(", \"label\": ").Append(JsonWriter.Quote(Events[i].Label)).Append('}');
+            }
+            sb.Append(Events.Count > 0 ? "\n  ],\n  \"memory\": [" : "],\n  \"memory\": [");
+            for (int i = 0; i < Memory.Count; i++)
+            {
+                MemoryLine m = Memory[i];
+                sb.Append(i == 0 ? "\n" : ",\n");
+                sb.Append("    {\"full\": ").Append(JsonWriter.Quote(m.Full))
+                  .Append(", \"label\": ").Append(JsonWriter.Quote(m.Label))
+                  .Append(",\n     \"related\": ").Append(JsonWriter.StringArray(m.Related))
+                  .Append(",\n     \"sources\": ").Append(JsonWriter.StringArray(m.Sources)).Append('}');
+            }
+            sb.Append(Memory.Count > 0 ? "\n  ]\n}\n" : "]\n}\n");
+            return sb.ToString();
         }
     }
 }

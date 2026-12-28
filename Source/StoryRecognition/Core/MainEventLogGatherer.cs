@@ -405,6 +405,7 @@ namespace StoryRecognition
             speechBubbleManager = Current.Game.GetComponent<SpeechBubbleManager>();
 
             dialogueManager.ConnectToSpeechBubbleManager(speechBubbleManager);
+            dialogueManager.StartSession();
         }
 #endregion
 
@@ -420,11 +421,14 @@ namespace StoryRecognition
         private static readonly object pendingLock = new object();
         private static readonly List<string> pendingLines = new List<string>();
 
+        /// <summary>The line with its V./NV. visibility prefix (if enabled), as it's written to the logs.</summary>
+        public static string TagLine(string log, bool isVisible) =>
+            ModConfig.EnableVisibilityTags ? (isVisible ? "V._" : "NV._") + log : log;
+
         /// <summary>Prepends the V./NV. visibility prefix (if enabled) and buffers the line for the session's log file (or <paramref name="filePath"/>).</summary>
         public static void LogTagProcessingAndStoring(string log, bool isVisible, string filePath = "")
         {
-            if (ModConfig.EnableVisibilityTags)
-                log = (isVisible ? "V._" : "NV._") + log;
+            log = TagLine(log, isVisible);
 
             if (filePath == "" && ModPaths.LoggingFolder == null)
             {

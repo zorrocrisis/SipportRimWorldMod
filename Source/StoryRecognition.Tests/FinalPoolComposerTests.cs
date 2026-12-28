@@ -132,5 +132,72 @@ namespace StoryRecognition.Tests
 
             Assert.Equal(new[] { "full b", "full a" }, ranked);
         }
+
+        // ---- BuildFinalPool / final_pool.json ----
+
+        private static string At(long ts, string id) => LogLines.Make(ts, id, "log " + id);
+
+        private static string Label(string full) => full.Substring(full.IndexOf("_FullInfo_") + 10) + "[x1][V]";
+
+        [Fact]
+        public void Dialogue_lines_become_memory_with_their_paired_events()
+        {
+            // R1 was paired with E1 and E2 (E2 not in the pool), R2 with E3; A1 is an anomaly log
+            var pairs = new List<(string, string)> { (At(30, "E1"), At(5, "R1")), (At(40, "E9"), At(6, "R2")),
+                                                     (At(10, "E2"), At(5, "R1")), (At(20, "E3"), At(6, "R2")) };
+            var referenceLogs = new List<string> { At(30, "E1"), At(5, "R1"), At(20, "E3"), At(6, "R2") };
+            var anomalyLogs = new List<string> { At(25, "A1") };
+            var sources = new Dictionary<string, List<string>> { ["R1"] = new List<string> { "src a", "src b" } };
+
+            FinalPool pool = FinalPoolComposer.BuildFinalPool(pairs, referenceLogs, anomalyLogs, Label, sources);
+
+            // Events by time, memory by time
+            Assert.Equal(new[] { At(20, "E3"), At(25, "A1"), At(30, "E1") }, pool.Events.Select(e => e.Full));
+            Assert.Equal("log E3[x1][V]", pool.Events[0].Label);
+            Assert.Equal(new[] { At(5, "R1"), At(6, "R2") }, pool.Memory.Select(m => m.Full));
+            Assert.Equal("log R1", pool.Memory[0].Label);
+            // Only paired events that are in the pool
+            Assert.Equal(new[] { At(30, "E1") }, pool.Memory[0].Related);
+            Assert.Equal(new[] { At(20, "E3") }, pool.Memory[1].Related);
+            // Sources by _ID_
+            Assert.Equal(new[] { "src a", "src b" }, pool.Memory[0].Sources);
+            Assert.Empty(pool.Memory[1].Sources);
+        }
+
+        [Fact]
+        public void Without_reference_pairs_everything_is_an_event()
+        {
+            FinalPool pool = FinalPoolComposer.BuildFinalPool(new List<(string, string)>(), new List<string>(),
+                new List<string> { At(9, "A2"), At(3, "A1") }, Label);
+
+            Assert.Equal(new[] { At(3, "A1"), At(9, "A2") }, pool.Events.Select(e => e.Full));
+            Assert.Empty(pool.Memory);
+        }
+
+        [Fact]
+        public void Final_pool_json_reads_back()
+        {
+            var pool = new FinalPool();
+            pool.Events.Add(new FinalPool.Event { Full = "V._JOB_ID_J1_FullInfo_a \"b\"", Label = "a \"b\"[x1][V]" });
+            pool.Memory.Add(new FinalPool.MemoryLine { Full = "V._SL_ID_S4_FullInfo_N said 'x'", Label = "N said 'x'",
+                Related = new List<string> { "V._JOB_ID_J1_FullInfo_a \"b\"" }, Sources = new List<string> { "src" } });
+
+            var root = (Dictionary<string, object>)JsonReader.Parse(pool.ToJson());
+            var ev = (Dictionary<string, object>)Assert.Single((List<object>)root["events"]);
+            var mem = (Dictionary<string, object>)Assert.Single((List<object>)root["memory"]);
+
+            Assert.Equal("a \"b\"[x1][V]", ev["label"]);
+            Assert.Equal("N said 'x'", mem["label"]);
+            Assert.Equal(new object[] { "V._JOB_ID_J1_FullInfo_a \"b\"" }, (List<object>)mem["related"]);
+            Assert.Equal(new object[] { "src" }, (List<object>)mem["sources"]);
+        }
+
+        [Fact]
+        public void Empty_final_pool_json_reads_back()
+        {
+            var root = (Dictionary<string, object>)JsonReader.Parse(new FinalPool().ToJson());
+            Assert.Empty((List<object>)root["events"]);
+            Assert.Empty((List<object>)root["memory"]);
+        }
     }
 }

@@ -34,10 +34,10 @@ namespace StoryRecognition.Patches
 
         static void Postfix(TickManager __instance)
         {
-            if (__instance.CurTimeSpeed > TimeSpeed.Normal)
-            {
-                __instance.CurTimeSpeed = TimeSpeed.Normal;
-            }
+            //if (__instance.CurTimeSpeed > TimeSpeed.Normal)
+            //{
+            //    __instance.CurTimeSpeed = TimeSpeed.Normal;
+            //}
         }
     }
 }

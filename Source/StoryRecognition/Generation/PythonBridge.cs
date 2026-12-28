@@ -279,7 +279,12 @@ namespace StoryRecognition.Generation
             }
             else if (pythonMode == PythonMode.GenerateFromNarrative)
             {
-                generateJson = await SipportCli.GenerateFromNarrativeAsync(ModPaths.GeneratedNarrativeFilePath, generationMode.Value, castBlockPath: castBlockPath);
+                // Given the final pool (the F1 pipeline), the dialogue also gets it as numbered source logs;
+                // the M key passes the narrative itself and keeps the narrative-only input
+                string poolPath = finalLogPoolPath != null && finalLogPoolPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                    ? finalLogPoolPath : null;
+                generateJson = await SipportCli.GenerateFromNarrativeAsync(ModPaths.GeneratedNarrativeFilePath, generationMode.Value,
+                    castBlockPath: castBlockPath, finalLogPoolPath: poolPath);
             }
 
             if (generateJson == null)
@@ -318,7 +323,8 @@ namespace StoryRecognition.Generation
         /// writes them to the reference sifting files. Returns the selected pairs (lowest NCD
         /// first), or null if the Python step failed.
         /// </summary>
-        private async Task<ChannelResult> RunReferenceSiftingAsync(string formattedLogFilePath, string referenceFilePath, int targetReferenceCount)
+        private async Task<ChannelResult> RunReferenceSiftingAsync(string formattedLogFilePath, string referenceFilePath, int targetReferenceCount,
+                                                                   string provenancePath = null)
         {
             if (referenceFilePath == null)
             {
@@ -332,7 +338,15 @@ namespace StoryRecognition.Generation
                 return null;
             }
 
-            string referenceJson = await SipportCli.ReferenceSiftingAsync(formattedLogFilePath, referenceFilePath: referenceFilePath, targetReferenceCount: targetReferenceCount);
+            // Spoken dialogue lines with known source logs are scored through those logs
+            // (default: this session's provenance file, for the manual reference key)
+            provenancePath = provenancePath ?? ModPaths.DialogueProvenanceFilePath;
+            if (!System.IO.File.Exists(provenancePath))
+                provenancePath = null;
+
+            string referenceJson = await SipportCli.ReferenceSiftingAsync(formattedLogFilePath, referenceFilePath: referenceFilePath,
+                targetReferenceCount: targetReferenceCount, provenancePath: provenancePath,
+                candidateThreshold: ModConfig.ReferenceCandidateThreshold);
 
             if (referenceJson == null)
             {

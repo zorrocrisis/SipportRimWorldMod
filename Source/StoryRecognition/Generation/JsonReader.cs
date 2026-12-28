@@ -15,6 +15,50 @@ namespace StoryRecognition.Generation
     /// string -> string, integer -> long, other numbers -> double, true/false -> bool,
     /// null -> null.
     /// </remarks>
+    /// <summary>The writing side: JSON string literals for the few files the mod writes as JSON.</summary>
+    public static class JsonWriter
+    {
+        /// <summary><paramref name="text"/> as a quoted JSON string (null becomes "").</summary>
+        public static string Quote(string text)
+        {
+            var sb = new StringBuilder(text?.Length + 2 ?? 2);
+            sb.Append('"');
+            foreach (char c in text ?? "")
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < ' ')
+                            sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else
+                            sb.Append(c);
+                        break;
+                }
+            }
+            return sb.Append('"').ToString();
+        }
+
+        /// <summary>A JSON array of strings, on one line.</summary>
+        public static string StringArray(IEnumerable<string> items)
+        {
+            var sb = new StringBuilder("[");
+            bool first = true;
+            foreach (string item in items ?? new string[0])
+            {
+                if (!first)
+                    sb.Append(", ");
+                sb.Append(Quote(item));
+                first = false;
+            }
+            return sb.Append(']').ToString();
+        }
+    }
+
     public static class JsonReader
     {
         /// <summary>Parses a JSON document. Throws <see cref="FormatException"/> if it's invalid.</summary>

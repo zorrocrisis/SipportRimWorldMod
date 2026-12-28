@@ -74,5 +74,65 @@ namespace StoryRecognition.Tests
         {
             Assert.Throws<FormatException>(() => DialogueFile.Parse(text));
         }
+
+        [Fact]
+        public void Reads_source_log_lines()
+        {
+            var e = Assert.Single(DialogueFile.Parse(
+                "[{\"colonist\":\"Tico\",\"line\":\"[N], hi.\",\"cited\":[1,2],\"sources\":[\"V._JOB_ID_J1_FullInfo_a\",\"\",\"V._JOB_ID_J1_FullInfo_a\",\"NV._BL_ID_B2_FullInfo_b\"]}]"));
+
+            // Empty and repeated lines are dropped
+            Assert.Equal(new[] { "V._JOB_ID_J1_FullInfo_a", "NV._BL_ID_B2_FullInfo_b" }, e.Sources);
+        }
+
+        [Fact]
+        public void Source_numbers_and_missing_sources_give_an_empty_list()
+        {
+            var entries = DialogueFile.Parse("[{\"colonist\":\"Tico\",\"line\":\"a\",\"sources\":[1,4]}, " + Entry2 + "]");
+
+            Assert.All(entries, e => Assert.Empty(e.Sources));
+        }
+
+        [Fact]
+        public void Provenance_line_is_valid_json_with_escapes()
+        {
+            string line = DialogueProvenance.FormatLine("S123", new[] { "Tico said 'a \"b\"'", "back\\slash\nnew" });
+
+            Assert.Equal("{\"id\":\"S123\",\"sources\":[\"Tico said 'a \\\"b\\\"'\",\"back\\\\slash\\nnew\"]}", line);
+
+            var parsed = (System.Collections.Generic.Dictionary<string, object>)StoryRecognition.Generation.JsonReader.Parse(line);
+            Assert.Equal("S123", parsed["id"]);
+            Assert.Equal(new object[] { "Tico said 'a \"b\"'", "back\\slash\nnew" },
+                         (System.Collections.Generic.List<object>)parsed["sources"]);
+        }
+
+        [Fact]
+        public void Provenance_file_later_line_wins_and_bad_lines_are_skipped()
+        {
+            var byId = DialogueProvenance.Parse(new[]
+            {
+                DialogueProvenance.FormatLine("S1", new[] { "a" }),
+                "not json",
+                "",
+                DialogueProvenance.FormatLine("S2", new[] { "b", " " }),
+                DialogueProvenance.FormatLine("S1", new[] { "c" }),
+            });
+
+            Assert.Equal(new[] { "c" }, byId["S1"]);
+            Assert.Equal(new[] { "b" }, byId["S2"]);
+        }
+
+        [Theory]
+        [InlineData(5, 5, 2, true)]    // this session
+        [InlineData(4, 5, 2, true)]    // the previous one
+        [InlineData(3, 5, 2, false)]   // two back: too old with 2 sessions
+        [InlineData(3, 5, 3, true)]
+        [InlineData(6, 5, 2, false)]   // a later session (an older save loaded again)
+        [InlineData(4, 5, 1, false)]   // 1 session: this one only
+        [InlineData(5, 5, 0, true)]    // below 1 counts as 1
+        public void Reference_window_covers_the_last_sessions(int lineSession, int current, int sessions, bool expected)
+        {
+            Assert.Equal(expected, DialogueReference.InWindow(lineSession, current, sessions));
+        }
     }
 }

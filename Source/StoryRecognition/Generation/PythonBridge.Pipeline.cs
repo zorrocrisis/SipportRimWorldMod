@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Verse;
+using StoryRecognition.Dialogue;
 using StoryRecognition.Sifting;
 
 namespace StoryRecognition.Generation
@@ -100,9 +101,20 @@ namespace StoryRecognition.Generation
                 ModLog.Info("Pipeline", "2/5 Reference channel...");
                 ChannelResult reference = new ChannelResult();
 
-                if (referencePairRequest > 0 && HasLines(ModPaths.DialogueLogsFilePath))
+                // The dialogue of the last sessions, kept with the save; a save from before that
+                // has none, so fall back to this session's own dialogue log
+                string referenceDialogue = ModPaths.ReferenceDialogueFilePath;
+                string referenceProvenance = ModPaths.ReferenceProvenanceFilePath;
+                if (Current.Game.GetComponent<DialogueManager>().WriteReferenceDialogue(referenceDialogue, referenceProvenance) == 0)
                 {
-                    reference = await RunReferenceSiftingAsync(ModPaths.FormattedEventLogsFilePath, ModPaths.DialogueLogsFilePath, referencePairRequest);
+                    referenceDialogue = ModPaths.DialogueLogsFilePath;
+                    referenceProvenance = ModPaths.DialogueProvenanceFilePath;
+                }
+
+                if (referencePairRequest > 0 && HasLines(referenceDialogue))
+                {
+                    reference = await RunReferenceSiftingAsync(ModPaths.FormattedEventLogsFilePath, referenceDialogue, referencePairRequest,
+                        provenancePath: referenceProvenance);
                     if (reference == null)
                     {
                         FailPipeline("reference channel");
@@ -157,8 +169,30 @@ namespace StoryRecognition.Generation
 
                 StepDone("Composing the final pool");
 
-                // 3. Merge both channels: sort by time, keep descriptions
-                ModLog.Info("Pipeline", "3/5 Merging sifting channels...");
+                // 3. The pool for the LLM: events sorted by time, and the earlier dialogue lines as
+                //    memory, each with the events it was paired with and its own source logs
+                ModLog.Info("Pipeline", "3/5 Writing the final pool...");
+                var referenceSet = new HashSet<string>(referenceLogs);
+
+                string Label(string full)
+                {
+                    ChannelResult channel = referenceSet.Contains(full) ? reference : anomaly;
+                    string shortLog = channel.ShortToFull.FirstOrDefault(kvp => kvp.Value == full).Key;
+                    int count = shortLog != null && channel.Counts.TryGetValue(shortLog, out int c) ? c : 0;
+                    string visibility = shortLog != null && channel.Visibility.TryGetValue(shortLog, out string v) ? v : "UNKNOWN";
+                    return $"{SiftingChannelsUtils.GetDescription(full)}[x{count}][{visibility}]";
+                }
+
+                Dictionary<string, List<string>> sourcesById = File.Exists(referenceProvenance)
+                    ? DialogueProvenance.Parse(File.ReadAllLines(referenceProvenance))
+                    : new Dictionary<string, List<string>>();
+
+                FinalPool finalPool = FinalPoolComposer.BuildFinalPool(reference.Pairs, referenceLogs, anomalyLogs, Label, sourcesById);
+                File.WriteAllText(ModPaths.FinalPoolFilePath, finalPool.ToJson());
+                ModLog.Info("Pipeline", $"Final pool file: {finalPool.Events.Count} events, {finalPool.Memory.Count} earlier dialogue lines " +
+                            $"({finalPool.Memory.Count(m => m.Sources.Count > 0)} with source logs).");
+
+                // The same pool as one time-sorted text file, kept for inspection
                 await Task.Run(() => SiftingChannelsUtils.SiftLogs(
                     ModPaths.ReferenceSiftingFullLogsFilePath,
                     ModPaths.SiftedFullLogsFilePath,
@@ -171,11 +205,16 @@ namespace StoryRecognition.Generation
                     ModLog.Warn("Pipeline", $"Merge produced {mergedCount} logs, expected {composedCount}.");
                 }
 
-                StepDone("3/5 Merge");
+                if (finalPool.Events.Count + finalPool.Memory.Count != composedCount)
+                {
+                    ModLog.Warn("Pipeline", $"Final pool file has {finalPool.Events.Count + finalPool.Memory.Count} logs, expected {composedCount}.");
+                }
 
-                // 4. Narrative from the merged logs
+                StepDone("3/5 Final pool");
+
+                // 4. Narrative from the final pool (events, then the memory section)
                 ModLog.Info("Pipeline", "4/5 Generating narrative...");
-                if (!await RunGenerationAsync(ModPaths.SiftingChannelsShortLogsFilePath, PythonMode.GenerateFromLogs, GenerationMode.Narrative))
+                if (!await RunGenerationAsync(ModPaths.FinalPoolFilePath, PythonMode.GenerateFromLogs, GenerationMode.Narrative))
                 {
                     FailPipeline("narrative generation");
                     return;
@@ -183,9 +222,9 @@ namespace StoryRecognition.Generation
 
                 StepDone("4/5 Narrative generation");
 
-                // 5. Dialogue from the narrative
+                // 5. Dialogue from the narrative, with the final pool as numbered source logs
                 ModLog.Info("Pipeline", "5/5 Generating dialogue...");
-                if (!await RunGenerationAsync(ModPaths.GeneratedNarrativeFilePath, PythonMode.GenerateFromNarrative, GenerationMode.Dialogue))
+                if (!await RunGenerationAsync(ModPaths.FinalPoolFilePath, PythonMode.GenerateFromNarrative, GenerationMode.Dialogue))
                 {
                     FailPipeline("dialogue generation");
                     return;

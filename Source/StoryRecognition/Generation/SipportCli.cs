@@ -81,10 +81,13 @@ namespace StoryRecognition.Generation
         public static Task<string> GenerateFromNarrativeAsync(
             string inputNarrativePath,
             GenerationMode generationMode = GenerationMode.Narrative,
-            string castBlockPath = null)
+            string castBlockPath = null,
+            string finalLogPoolPath = null)
         {
             var args = new StringBuilder("generate_from_narrative");
             args.Append($" --input-narrative-path \"{inputNarrativePath}\"");
+            if (finalLogPoolPath != null)
+                args.Append($" --final-log-pool \"{finalLogPoolPath}\"");
             args.Append($" --bios-log \"{ModPaths.CharactersBiosFilePath}\"");
             args.Append($" --generation-mode {ToCliValue(generationMode)}");
             if (castBlockPath != null)
@@ -94,17 +97,24 @@ namespace StoryRecognition.Generation
         }
 
         /// <summary>
-        /// "reference_sifting_channel": sifts the event log against a reference log.
+        /// "reference_sifting_channel": sifts the event log against a reference log. With a
+        /// provenance file, a dialogue line listed there is scored through its source logs.
         /// </summary>
         public static Task<string> ReferenceSiftingAsync(
             string logFilePath,
             string referenceFilePath,
-            int targetReferenceCount = 1)
+            int targetReferenceCount = 1,
+            string provenancePath = null,
+            double? candidateThreshold = null)
         {
             var args = new StringBuilder("reference_sifting_channel");
             args.Append($" --full-log \"{logFilePath}\"");
             args.Append($" --reference-log-path \"{referenceFilePath}\"");
             args.Append($" --target-reference-channel-count {targetReferenceCount}");
+            if (provenancePath != null)
+                args.Append($" --provenance-path \"{provenancePath}\"");
+            if (candidateThreshold.HasValue)
+                args.Append($" --candidate-threshold {candidateThreshold.Value.ToString(CultureInfo.InvariantCulture)}");
 
             return RunAsync(args.ToString(), "reference_sifting_channel");
         }

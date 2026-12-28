@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
+using UnityEngine;
 using Verse;
 
 namespace StoryRecognition.Dialogue
@@ -14,6 +15,7 @@ namespace StoryRecognition.Dialogue
         public string TargetPawnId;   // who the speech was directed to
         public bool IsReportedSpeech; // true if this was reported speech, false if it was witnessed directly
         public string OwnerPawnId;    // whose unique line this is (only used when saving)
+        public List<string> Sources;  // full log lines the line was written from (null if unknown)
 
         /// <summary>A copy to fill names into, leaving this record's "[N]" placeholders intact.</summary>
         public DialogueRecord Copy() => (DialogueRecord)MemberwiseClone();
@@ -29,6 +31,25 @@ namespace StoryRecognition.Dialogue
             Scribe_Values.Look(ref TargetPawnId, "targetPawnId");
             Scribe_Values.Look(ref IsReportedSpeech, "isReportedSpeech");
             Scribe_Values.Look(ref OwnerPawnId, "ownerPawnId");
+            Scribe_Collections.Look(ref Sources, "sources", LookMode.Value);   // absent in older saves: stays null
+        }
+    }
+
+    /// <summary>
+    /// A dialogue line as it was spoken and logged, kept with the game so the reference
+    /// channel can read lines from earlier sessions (each session has its own log folder).
+    /// </summary>
+    public class SpokenLine : IExposable
+    {
+        public int Session;           // the session it was spoken in (DialogueManager's counter)
+        public string LogLine;        // the full dialogue log line, as in dialogue_logs.txt
+        public List<string> Sources;  // full log lines it was written from (null if unknown)
+
+        public void ExposeData()
+        {
+            Scribe_Values.Look(ref Session, "session");
+            Scribe_Values.Look(ref LogLine, "logLine");
+            Scribe_Collections.Look(ref Sources, "sources", LookMode.Value);
         }
     }
 

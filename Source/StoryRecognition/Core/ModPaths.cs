@@ -35,6 +35,10 @@ namespace StoryRecognition
         public static string LogFilePath => InLoggingFolder("event_logs.txt");
         public static string FormattedEventLogsFilePath => InLoggingFolder("formatted_event_logs.txt");
         public static string DialogueLogsFilePath => InLoggingFolder("dialogue_logs.txt");
+        public static string DialogueProvenanceFilePath => InLoggingFolder("dialogue_provenance.jsonl");   // spoken line _ID_ -> its source logs
+        // What the reference channel reads: the spoken lines of the last sessions (kept with the save) and their provenance
+        public static string ReferenceDialogueFilePath => InLoggingFolder("reference_dialogue.txt");
+        public static string ReferenceProvenanceFilePath => InLoggingFolder("reference_dialogue_provenance.jsonl");
         public static string CharactersBiosFilePath => InLoggingFolder("character_bios.txt");
 
         // Sifting output
@@ -44,6 +48,7 @@ namespace StoryRecognition
         public static string ReferenceSiftingDebugFilePath => InLoggingFolder("reference_sifting_debug.txt");
         public static string ReferenceSiftingFullLogsFilePath => InLoggingFolder("reference_sifting_full_logs.txt");
         public static string SiftingChannelsShortLogsFilePath => InLoggingFolder("sifting_channels_short_output.txt");
+        public static string FinalPoolFilePath => InLoggingFolder("final_pool.json");   // events + memory, what the story pipeline's LLM calls read
 
         // Story pipeline: everything each channel returned before the final pool was composed
         public static string AnomalyCandidatesFilePath => InLoggingFolder("pipeline_anomaly_candidates.txt");

@@ -22,6 +22,11 @@ namespace StoryRecognition
         // as one flat list (each record knows its owner) and regrouped on load
         private List<DialogueRecord> savedUniqueLines;
 
+        // Spoken lines of the last sessions, saved with the game: each session logs to its own
+        // folder, so this is how the reference channel reaches lines from earlier sessions
+        private int sessionNumber;
+        private List<SpokenLine> spokenLines = new List<SpokenLine>();
+
         public DialogueManager(Game game)
         {
             genericUtterances = File.ReadAllLines(ModPaths.UtterancesFilePath);
@@ -32,6 +37,42 @@ namespace StoryRecognition
         {
             this.speechBubbleManager = speechBubbleManager;
         }
+
+        /// <summary>
+        /// Starts a new session (called once per map load, when the session's log folder is
+        /// made) and forgets spoken lines too old for the reference channel to read.
+        /// </summary>
+        public void StartSession()
+        {
+            sessionNumber++;
+            int before = spokenLines.Count;
+            spokenLines.RemoveAll(l => !DialogueReference.InWindow(l.Session, sessionNumber, ModConfig.ReferenceDialogueSessions));
+            ModLog.Info("Dialogue", $"Session {sessionNumber}: {spokenLines.Count} spoken line(s) kept from earlier sessions" +
+                        (before > spokenLines.Count ? $", {before - spokenLines.Count} too old dropped." : "."));
+        }
+
+        /// <summary>
+        /// Writes the dialogue the reference channel reads: the lines spoken in the last
+        /// ModConfig.ReferenceDialogueSessions sessions (this one included), oldest first, and
+        /// their provenance (one JSON line per line with sources). Returns the number of lines.
+        /// </summary>
+        public int WriteReferenceDialogue(string dialoguePath, string provenancePath)
+        {
+            List<SpokenLine> lines = spokenLines
+                .Where(l => DialogueReference.InWindow(l.Session, sessionNumber, ModConfig.ReferenceDialogueSessions))
+                .ToList();
+
+            File.WriteAllLines(dialoguePath, lines.Select(l => l.LogLine));
+            File.WriteAllLines(provenancePath, lines
+                .Where(l => l.Sources != null && l.Sources.Count > 0)
+                .Select(l => DialogueProvenance.FormatLine(SiftingIdOf(l.LogLine), l.Sources)));
+
+            ModLog.Info("Dialogue", $"Reference dialogue: {lines.Count} line(s) from sessions " +
+                        $"{Math.Max(1, sessionNumber - ModConfig.ReferenceDialogueSessions + 1)}-{sessionNumber}.");
+            return lines.Count;
+        }
+
+        private static string SiftingIdOf(string logLine) => Sifting.SiftingChannelsUtils.GetDedupKey(logLine);
 
         /// <summary>Saves who knows which lines, and the common pool, with the game.</summary>
         public override void ExposeData()
@@ -53,9 +94,15 @@ namespace StoryRecognition
 
             Scribe_Collections.Look(ref savedUniqueLines, "uniqueDialogueLines", LookMode.Deep);
             Scribe_Collections.Look(ref commonDialoguePool, "commonDialoguePool", LookMode.Deep);
+            Scribe_Values.Look(ref sessionNumber, "sessionNumber", 0);
+            Scribe_Collections.Look(ref spokenLines, "spokenLines", LookMode.Deep);
 
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
+                // Saves from before spoken lines were kept have none
+                spokenLines = spokenLines ?? new List<SpokenLine>();
+                spokenLines.RemoveAll(l => l == null || string.IsNullOrWhiteSpace(l.LogLine));
+
                 // Saves from before dialogue was saved have neither list
                 uniqueDialogueLines = (savedUniqueLines ?? new List<DialogueRecord>())
                     .Where(r => r?.OwnerPawnId != null)
@@ -113,7 +160,7 @@ namespace StoryRecognition
                 }
 
                 // Becomes a witnessed event for the gossip tracker, so it can spread to other pawns
-                RecordDialogue(colonist, Find.UniqueIDsManager.GetNextLogID().ToString(), entry.Line, entry.Reported, entry.Reply);
+                RecordDialogue(colonist, Find.UniqueIDsManager.GetNextLogID().ToString(), entry.Line, entry.Reported, entry.Reply, entry.Sources);
                 loaded++;
             }
 
@@ -249,6 +296,16 @@ namespace StoryRecognition
                 MainEventLogGatherer.LogTagProcessingAndStoring(info, MainEventLogGatherer.IsOnScreen(mainSpeaker.Position));
             }
 
+            LogProvenance("S" + dialogueRecord.EventId, dialogueRecord.Sources);
+
+            // Kept with the game, for the reference channel of the next sessions
+            spokenLines.Add(new SpokenLine
+            {
+                Session = sessionNumber,
+                LogLine = MainEventLogGatherer.TagLine(info, MainEventLogGatherer.IsOnScreen(mainSpeaker.Position)),
+                Sources = dialogueRecord.Sources,
+            });
+
             // Log the reply from the listener as well, for completeness
             info = $"SL_Timestamp_{timestamp}_Location_{mainListener.Position}_ID_S{dialogueRecord.EventId}_Actors_{mainListener.Name.ToStringShort}, {mainSpeaker.Name.ToStringShort}_FullInfo_{mainListener.Name.ToStringShort} responded with '{dialogueRecord.Reply}'";
 
@@ -263,7 +320,28 @@ namespace StoryRecognition
             */
         }
 
-        public void RecordDialogue(Pawn pawn, string eventId, string summary, string reportedVersion, string reply)
+        /// <summary>
+        /// Appends the spoken line's _ID_ and source logs to the session's provenance file, so
+        /// the next reference channel scores the line through the events it was written from.
+        /// A line without sources (older generation, or none cited) is not written.
+        /// </summary>
+        private static void LogProvenance(string logId, List<string> sources)
+        {
+            if (sources == null || sources.Count == 0)
+                return;
+
+            try
+            {
+                File.AppendAllText(ModPaths.DialogueProvenanceFilePath,
+                    DialogueProvenance.FormatLine(logId, sources) + Environment.NewLine);
+            }
+            catch (Exception ex)
+            {
+                ModLog.Warn("Dialogue", $"Could not write the provenance of {logId}: {ex.Message}");
+            }
+        }
+
+        public void RecordDialogue(Pawn pawn, string eventId, string summary, string reportedVersion, string reply, List<string> sources = null)
         {
             GetOrCreateDialogue(pawn.ThingID).Add(new DialogueRecord
             {
@@ -273,8 +351,8 @@ namespace StoryRecognition
                 TickLearned = Find.TickManager.TicksGame,
                 ReportedVersion = reportedVersion,
                 Reply = reply,
-                IsReportedSpeech = false
-
+                IsReportedSpeech = false,
+                Sources = sources != null && sources.Count > 0 ? new List<string>(sources) : null,
             });
         }
 
@@ -401,7 +479,8 @@ namespace StoryRecognition
                 ReportedVersion = reportedSpeechLine,
                 TargetPawnId = mainListener.ThingID,
                 IsReportedSpeech = true,
-                Reply = GetRandomUtterance()
+                Reply = GetRandomUtterance(),
+                Sources = dialogueRecord.Sources,   // the same news, so the same source logs
             };
 
             AddToCommonDialoguePool(reportedDialogueRecord);
