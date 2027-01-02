@@ -47,7 +47,7 @@ namespace StoryRecognition.Patches
 
             try
             {
-                string report = ShortenPawnLabels(__instance.curJob.GetReport(affectedPawn), __instance.curJob);
+                string report = ClarifyWearing(ShortenPawnLabels(__instance.curJob.GetReport(affectedPawn), __instance.curJob), __instance.curJob);
 
                 // Some jobs have an empty report (seen: a pawn's first job right after leaving a drop
                 // or transport pod). The log would be just the pawn's name, which says nothing.
@@ -83,6 +83,20 @@ namespace StoryRecognition.Patches
                 if (!fullLabel.NullOrEmpty() && !shortLabel.NullOrEmpty() && fullLabel != shortLabel)
                     report = report.Replace(fullLabel, shortLabel);
             }
+
+            return report;
+        }
+
+        /// <summary>
+        /// RimWorld reports the job of putting clothes on as "wearing flak pants", which reads as
+        /// a description of the pawn's clothes. The log says "putting on flak pants" instead.
+        /// </summary>
+        private static string ClarifyWearing(string report, Job job)
+        {
+            const string wearing = "wearing ";
+
+            if (job.def == RimWorld.JobDefOf.Wear && report != null && report.StartsWith(wearing, StringComparison.Ordinal))
+                return "putting on " + report.Substring(wearing.Length);
 
             return report;
         }
